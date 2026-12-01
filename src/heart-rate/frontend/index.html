@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Smart Health Monitor</title>
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      background: linear-gradient(135deg, #4facfe, #00f2fe);
+      text-align: center;
+      margin: 0;
+      padding: 0;
+    }
+    .card {
+      background: white;
+      width: 400px;
+      margin: 40px auto;
+      padding: 20px;
+      border-radius: 12px;
+      box-shadow: 0 8px 20px rgba(0,0,0,0.2);
+    }
+    input, button {
+      width: 90%;
+      padding: 10px;
+      margin: 8px 0;
+      border-radius: 6px;
+      border: 1px solid #ccc;
+    }
+    button {
+      background: #007bff;
+      color: white;
+      border: none;
+      cursor: pointer;
+      font-weight: bold;
+    }
+    button:hover { background: #0056b3; }
+    .hidden { display: none; }
+    .patient-card {
+      border: 2px dashed #007bff;
+      padding: 15px;
+      margin-top: 10px;
+      border-radius: 10px;
+      background: #f0f8ff;
+    }
+    table { width: 100%; margin-top: 15px; border-collapse: collapse; }
+    th, td { border: 1px solid #007bff; padding: 8px; }
+    th { background: #007bff; color: white; }
+    .status-normal { color: green; font-weight: bold; }
+    .status-high { color: orange; font-weight: bold; }
+    .status-low { color: red; font-weight: bold; }
+  </style>
+</head>
+<body>
+
+<h1 style="color:white;">🏥 Smart Hospital Heart Monitor</h1>
+
+<!-- HOME -->
+<div id="home" class="card">
+  <h2>Patient Portal</h2>
+  <button onclick="showRegister()">New Patient</button>
+  <button onclick="showLogin()">Existing Patient</button>
+</div>
+
+<!-- REGISTER -->
+<div id="register" class="card hidden">
+  <h2>New Patient Registration</h2>
+  <input type="text" id="regName" placeholder="Patient Name">
+  <input type="number" id="regAge" placeholder="Age">
+  <button onclick="registerPatient()">Register</button>
+  <button onclick="goHome()">Back</button>
+  <div id="patientCard" class="patient-card hidden"></div>
+</div>
+
+<!-- LOGIN -->
+<div id="login" class="card hidden">
+  <h2>Existing Patient Login</h2>
+  <input type="text" id="loginId" placeholder="Patient ID (PAT-xxxx)">
+  <button onclick="loginPatient()">Login</button>
+  <button onclick="goHome()">Back</button>
+</div>
+
+<!-- DASHBOARD -->
+<div id="dashboard" class="card hidden">
+  <h2>Patient Dashboard</h2>
+  <div id="patientInfo" class="patient-card"></div>
+
+  <input type="number" id="bpm" placeholder="Enter Heart Rate (BPM)">
+  <button onclick="addHeartRate()">Check / Add BPM</button>
+  <button onclick="deleteHeartRate()">Delete All Records</button>
+  <button onclick="goHome()">Logout</button>
+
+  <h3 id="statusResult"></h3>
+  <h3>📌 Current Heart Rate: <span id="currentBpm">--</span></h3>
+
+  <h3>📊 Heart Rate History</h3>
+  <table id="hrTable">
+    <thead>
+      <tr><th>BPM</th><th>Status</th><th>Recorded At</th></tr>
+    </thead>
+    <tbody></tbody>
+  </table>
+</div>
+
+<script>
+const API = "http://localhost:3000"; // backend URL
+let currentUser = null;
+
+function hideAll() {
+  document.querySelectorAll(".card").forEach(c => c.classList.add("hidden"));
+}
+
+function goHome() {
+  hideAll();
+  document.getElementById("home").classList.remove("hidden");
+}
+
+function showRegister() {
+  hideAll();
+  document.getElementById("register").classList.remove("hidden");
+  document.getElementById("patientCard").classList.add("hidden");
+}
+
+function showLogin() {
+  hideAll();
+  document.getElementById("login").classList.remove("hidden");
+}
+
+// REGISTER
+async function registerPatient() {
+  const name = document.getElementById("regName").value.trim();
+  const age = parseInt(document.getElementById("regAge").value);
+  if (!name || !age) return alert("Enter valid details");
+
+  const res = await fetch(`${API}/users`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name, age })
+  });
+
+  if (!res.ok) return alert("Error registering patient");
+
+  const data = await res.json();
+
+  const card = document.getElementById("patientCard");
+  card.classList.remove("hidden");
+  card.replaceChildren();
+  const heading = document.createElement("h3");
+  heading.textContent = "🧾 Patient Card";
+  card.appendChild(heading);
+  addPatientField(card, "Hospital", "Smart Health Hospital");
+  addPatientField(card, "Name", data.name);
+  addPatientField(card, "Age", data.age);
+  addPatientField(card, "Patient ID", data.patientId);
+}
+
+// LOGIN
+async function loginPatient() {
+  const patientId = document.getElementById("loginId").value.trim().toUpperCase();
+  if (!patientId) return alert("Enter Patient ID");
+
+  const res = await fetch(`${API}/users/login`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ patientId })
+  });
+
+  if (!res.ok) return alert("Invalid Patient ID");
+
+  const user = await res.json();
+  currentUser = user;
+
+  hideAll();
+  document.getElementById("dashboard").classList.remove("hidden");
+
+  const patientInfo = document.getElementById("patientInfo");
+  patientInfo.replaceChildren();
+  const heading = document.createElement("h3");
+  heading.textContent = "🧾 Patient Info";
+  patientInfo.appendChild(heading);
+  addPatientField(patientInfo, "Hospital", "Smart Health Hospital");
+  addPatientField(patientInfo, "Name", user.name);
+  addPatientField(patientInfo, "Age", user.age);
+  addPatientField(patientInfo, "Patient ID", user.patientId);
+
+  await loadHeartRates();
+}
+
+// ADD HEART RATE
+async function addHeartRate() {
+  const bpmValue = parseInt(document.getElementById("bpm").value);
+  if (!bpmValue) return alert("Enter BPM");
+
+  const res = await fetch(`${API}/heart-rate`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ userId: currentUser.id, bpm: bpmValue })
+  });
+
+  const data = await res.json();
+  document.getElementById("statusResult").innerText = "Heart Status: " + data.status;
+
+  await loadHeartRates();
+}
+
+// LOAD HEART RATE HISTORY
+async function loadHeartRates() {
+  const res = await fetch(`${API}/heart-rate/user/${currentUser.id}`);
+  const records = await res.json();
+
+  const tbody = document.querySelector("#hrTable tbody");
+  tbody.innerHTML = "";
+
+  if (records.length > 0) {
+    const latest = records[0];
+    const latestReading = document.createElement("span");
+    latestReading.className = getStatusClass(latest.status);
+    latestReading.textContent = `${latest.bpm} (${latest.status})`;
+    document.getElementById("currentBpm").replaceChildren(latestReading);
+  } else {
+    document.getElementById("currentBpm").innerText = "--";
+  }
+
+  records.forEach(r => {
+    const tr = document.createElement("tr");
+    const bpmCell = document.createElement("td");
+    bpmCell.textContent = r.bpm;
+    const statusCell = document.createElement("td");
+    statusCell.className = getStatusClass(r.status);
+    statusCell.textContent = r.status;
+    const timestampCell = document.createElement("td");
+    timestampCell.textContent = new Date(r.createdAt).toLocaleString();
+    tr.append(bpmCell, statusCell, timestampCell);
+    tbody.appendChild(tr);
+  });
+}
+
+function addPatientField(container, label, value) {
+  const paragraph = document.createElement("p");
+  const labelElement = document.createElement("b");
+  labelElement.textContent = `${label}: `;
+  paragraph.append(labelElement, document.createTextNode(String(value ?? "")));
+  container.appendChild(paragraph);
+}
+
+// DELETE ALL RECORDS
+async function deleteHeartRate() {
+  if (!confirm("Delete all records for this patient?")) return;
+
+  await fetch(`${API}/heart-rate/user/${currentUser.id}`, { method: "DELETE" });
+  document.getElementById("statusResult").innerText = "All Records Deleted";
+  document.querySelector("#hrTable tbody").innerHTML = "";
+  document.getElementById("currentBpm").innerText = "--";
+}
+
+// HELPER: status class
+function getStatusClass(status) {
+  if (status === "Normal") return "status-normal";
+  if (status === "High") return "status-high";
+  if (status === "Low") return "status-low";
+  return "";
+}
+</script>
+
+</body>
+</html>
